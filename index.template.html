@@ -1,0 +1,315 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Follow a decoder-only Transformer from text and token IDs to attention, training loss, and the final next-token draw.">
+  <meta name="robots" content="noindex, nofollow">
+  <meta property="og:title" content="One Token at a Time">
+  <meta property="og:description" content="An illustrated guide to how a language model learns and generates text.">
+  <meta property="og:type" content="website">
+  <title>One Token at a Time — How Language Models Work</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --paper: #f7f6f2;
+      --ink: #1d1c24;
+      --muted: #565361;
+      --line: #d8d5dd;
+      --accent: #5135bd;
+      --purple: #bcaaff;
+      --panel: #eeeaf9;
+      --green: #cee987;
+      --sans: "Segoe UI", system-ui, sans-serif;
+      --serif: Georgia, "Times New Roman", serif;
+      --mono: Consolas, "Courier New", monospace;
+    }
+    *, *::before, *::after { box-sizing: border-box; }
+    body { margin: 0; background: var(--paper); color: var(--ink); font: 1rem/1.65 var(--sans); }
+    button { font: inherit; }
+    a { color: var(--accent); text-underline-offset: .2em; }
+    a:hover { text-decoration-thickness: 2px; }
+    :focus-visible { outline: 3px solid var(--accent); outline-offset: 4px; }
+    .skip { position: absolute; top: .6rem; left: .6rem; z-index: 2; padding: .8rem; background: white; transform: translateY(-150%); }
+    .skip:focus { transform: translateY(0); }
+    .wrap { width: min(100% - 2.5rem, 72rem); margin-inline: auto; }
+    .masthead .wrap { min-height: 4.5rem; display: flex; align-items: center; justify-content: space-between; gap: .6rem 1.5rem; flex-wrap: wrap; padding-block: .6rem; }
+    .brand { display: inline-flex; gap: .65rem; align-items: center; font-weight: 700; color: var(--ink); text-decoration: none; min-height: 44px; }
+    .brand-mark { display: grid; grid-template-columns: repeat(2, .4rem); gap: .15rem; padding: .34rem; border-radius: .25rem; background: var(--ink); }
+    .brand-mark i { width: .4rem; height: .4rem; border-radius: 1px; background: var(--purple); }
+    .brand-mark i:last-child { background: var(--green); }
+    .byline { font-size: .9rem; color: var(--muted); margin: 0; overflow-wrap: anywhere; }
+    .byline strong { color: var(--ink); }
+    .hero { background: #211c2f; color: #fcfafe; padding: clamp(3rem, 7.4vw, 7rem) 0; }
+    .hero-grid { display: grid; gap: clamp(2rem, 5vw, 5.25rem); align-items: center; }
+    .eyebrow { margin: 0 0 .65rem; font: 700 .88rem/1.4 var(--mono); letter-spacing: .105em; text-transform: uppercase; color: var(--accent); }
+    .hero .eyebrow { color: var(--green); }
+    h1, h2 { font-family: var(--serif); font-weight: 400; line-height: 1; letter-spacing: -.048em; }
+    h1 { margin: 0 0 1.4rem; font-size: clamp(3.45rem, 8.4vw, 7.35rem); }
+    h1 em { color: var(--purple); font-weight: inherit; }
+    .hero .lede { max-width: 35rem; margin: 0; font-size: clamp(1.05rem, 2vw, 1.2rem); color: #e3dfed; }
+    .hero-figure { min-width: 0; margin: 0; padding: clamp(1rem, 3.75vw, 2.15rem); border: 1px solid #504560; border-radius: 1rem; background: #2a243a; }
+    .hero-figure figcaption { color: #d9d1e5; font-weight: 650; margin-bottom: 1rem; }
+    .tiles { display: flex; flex-wrap: wrap; gap: .36rem; }
+    code { font: 1em var(--mono); }
+    .tile { padding: .25rem .55rem; border: 1px solid currentColor; border-radius: .3rem; white-space: pre; }
+    .hero .tile { color: #ddd4f1; }
+    .hero .tile-next { background: var(--green); color: #252b11; border-color: var(--green); }
+    .figure-rule { margin: 1.25rem 0; height: 1px; background: #514764; }
+    .hero-figure p { color: #d9d1e5; margin: 1.2rem 0 0; font-size: .9rem; }
+    .jump { border-bottom: 1px solid var(--line); }
+    .jump ul { display: flex; flex-wrap: wrap; gap: .1rem 1.6rem; list-style: none; margin: 0; padding: .6rem 0; }
+    .jump a { min-height: 44px; display: inline-flex; align-items: center; color: var(--ink); font-weight: 650; font-size: .9rem; }
+    .chapter { padding: clamp(2.7rem, 5.8vw, 5.25rem) 0; border-bottom: 1px solid var(--line); scroll-margin-top: 1rem; }
+    .chapter-grid { display: grid; gap: 1.5rem clamp(2rem, 6vw, 5.75rem); align-items: center; }
+    h2 { font-size: clamp(2.25rem, 5.1vw, 4.05rem); margin: 0 0 1rem; }
+    .chapter p { max-width: 60ch; margin: 0; }
+    .chapter p + p { margin-top: .85rem; }
+    .plate { margin: 0; min-width: 0; background: var(--panel); border-radius: .85rem; padding: clamp(1rem, 3.3vw, 1.8rem); }
+    .plate figcaption, .plate h3 { font-size: 1rem; font-weight: 750; margin: 0 0 .9rem; }
+    .plate .caption { margin: .75rem 0 0; font-size: .9rem; color: var(--muted); }
+    .tile-pairs { display: flex; flex-wrap: wrap; gap: .55rem; list-style: none; padding: 0; margin: 0; }
+    .tile-pairs li { display: grid; text-align: center; gap: .2rem; }
+    .tile-pairs .tile { color: #35247c; background: #faf8ff; border-color: #c1b6e6; }
+    .tile-pairs small { font: .88rem var(--mono); color: var(--muted); }
+    .vectors { margin: 0; }
+    .vectors div { display: grid; grid-template-columns: 3.5rem minmax(0, 1fr); align-items: center; gap: .6rem; padding: .48rem 0; border-top: 1px solid #ccc3e5; }
+    .vectors dt { font-weight: 700; }
+    .vectors dd { margin: 0; overflow-wrap: anywhere; }
+    .bars { list-style: none; margin: 0; padding: 0; }
+    .bars li { display: grid; grid-template-columns: 3.4rem 1fr 3rem; align-items: center; gap: .6rem; padding-block: .25rem; }
+    .bar { height: .55rem; border-radius: 2rem; background: #dad3ee; }
+    .bar span { display: block; width: var(--fill); height: 100%; border-radius: inherit; background: var(--accent); }
+    .amount { text-align: right; font: .92rem var(--mono); }
+    .block { list-style: none; margin: 0; padding: 0; display: grid; gap: .48rem; }
+    .block li { padding: .54rem .75rem; background: #fbfaff; border-left: 3px solid var(--accent); border-radius: 0 .3rem .3rem 0; font-size: .92rem; }
+    .training { background: #e8edda; }
+    .training .vectors div { border-color: #bdc6aa; }
+    .math { padding: .58rem .7rem; border-radius: .3rem; background: #fafbf5; font-size: .95rem; overflow-wrap: anywhere; }
+    .sampling { display: flex; flex-direction: column; }
+    .intervals { display: flex; min-height: 2.4rem; border-radius: .32rem; overflow: hidden; margin-bottom: .7rem; }
+    .intervals span { flex-basis: var(--width); display: grid; place-items: center; color: #1f1933; font: 700 .85rem var(--mono); }
+    .intervals span:nth-child(1) { background: #bcaaff; }
+    .intervals span:nth-child(2) { background: #d5c9fc; }
+    .intervals span:nth-child(3) { background: var(--green); }
+    .sample-ranges { list-style: none; display: flex; flex-wrap: wrap; gap: .15rem 1.1rem; padding: 0; margin: 0; font: .88rem/1.65 var(--mono); }
+    .sample-controls { display: flex; flex-wrap: wrap; align-items: center; gap: .55rem .8rem; margin-top: .9rem; }
+    .sample-controls[hidden] { display: none; }
+    .sample-controls button { min-height: 44px; padding: .45rem .85rem; border: 1px solid var(--accent); border-radius: .4rem; color: white; background: var(--accent); font-weight: 650; cursor: pointer; }
+    .sample-controls button:hover { background: #3d268d; }
+    .sample-controls output { font-family: var(--mono); font-size: .9rem; }
+    .summary { background: #e7dfff; padding: 2rem 0; }
+    .summary p { max-width: 65ch; margin: .45rem 0 0; }
+    .summary h2 { font-size: clamp(2rem, 4.5vw, 3rem); }
+    footer { padding: 2.6rem 0; }
+    footer h2 { font-size: 2rem; }
+    footer ul { list-style: none; padding: 0; margin: 0; display: flex; flex-wrap: wrap; gap: .1rem 1.6rem; }
+    footer a { min-height: 44px; display: inline-flex; align-items: center; }
+    @media (min-width: 49rem) {
+      .hero-grid { grid-template-columns: minmax(0, 1.14fr) minmax(0, .86fr); }
+      .chapter-grid { grid-template-columns: minmax(0, 1.15fr) minmax(0, .85fr); }
+    }
+  </style>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="masthead" id="top">
+    <div class="wrap">
+      <a class="brand" href="#top"><span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i><i></i></span> Language Model Field Guide</a>
+      <p class="byline"><strong id="student-name" lang="zh-Hans">[Student name]</strong> · Student no. <strong id="student-number">[Student number]</strong></p>
+    </div>
+  </header>
+  <main id="main">
+    <header class="hero">
+      <div class="wrap hero-grid">
+        <div>
+          <p class="eyebrow">Inside a decoder-only Transformer</p>
+          <h1>One token<br><em>at a time.</em></h1>
+          <p class="lede">Give a language model a fragment of text and it can continue it. Follow one example from the first split into tokens to the draw that picks what comes next.</p>
+        </div>
+        <figure class="hero-figure">
+          <figcaption>What comes after “The cat sat on the”?</figcaption>
+          <div class="tiles">
+            <code class="tile">The</code><code class="tile">␠cat</code><code class="tile">␠sat</code><code class="tile">␠on</code><code class="tile">␠the</code>
+          </div>
+          <div class="figure-rule"></div>
+          <ul class="bars" aria-label="Example next-token probabilities">
+            <li><code>␠mat</code><span class="bar" aria-hidden="true"><span style="--fill:60%;background:var(--green)"></span></span><span class="amount">60%</span></li>
+            <li><code>␠rug</code><span class="bar" aria-hidden="true"><span style="--fill:25%;background:var(--purple)"></span></span><span class="amount">25%</span></li>
+            <li><code>␠floor</code><span class="bar" aria-hidden="true"><span style="--fill:15%;background:var(--purple)"></span></span><span class="amount">15%</span></li>
+          </ul>
+          <p>Toy probabilities. The symbol ␠ marks a leading space.</p>
+        </figure>
+      </div>
+    </header>
+    <nav class="jump" aria-label="On this page">
+      <div class="wrap">
+        <ul>
+          <li><a href="#tokens">Tokenisation</a></li>
+          <li><a href="#embeddings">Embeddings</a></li>
+          <li><a href="#attention">Attention</a></li>
+          <li><a href="#block">Transformer block</a></li>
+          <li><a href="#training">Training objective</a></li>
+          <li><a href="#sampling">Sampling</a></li>
+        </ul>
+      </div>
+    </nav>
+
+    <section class="chapter" id="tokens" aria-labelledby="tokens-title">
+      <div class="wrap chapter-grid">
+        <div>
+          <h2 id="tokens-title">Tokenisation</h2>
+          <p>A tokenizer splits text into pieces called <strong>tokens</strong>. A token can be a word, part of a word, punctuation or whitespace. A byte-pair encoding (BPE) tokenizer uses a learned list of merges so common sequences can be represented as single tokens.</p>
+          <p>Each token has an integer ID in the tokenizer’s vocabulary. A different tokenizer may split the same string differently or use different IDs.</p>
+        </div>
+        <figure class="plate">
+          <figcaption>Text pieces and their vocabulary IDs</figcaption>
+          <ul class="tile-pairs">
+            <li><code class="tile">The</code><small>12</small></li>
+            <li><code class="tile">␠cat</code><small>41</small></li>
+            <li><code class="tile">␠sat</code><small>83</small></li>
+            <li><code class="tile">␠on</code><small>17</small></li>
+            <li><code class="tile">␠the</code><small>9</small></li>
+          </ul>
+          <p class="caption">Example split with invented IDs. ␠ stands for a space.</p>
+        </figure>
+      </div>
+    </section>
+
+    <section class="chapter" id="embeddings" aria-labelledby="embeddings-title">
+      <div class="wrap chapter-grid">
+        <div>
+          <h2 id="embeddings-title">Embeddings</h2>
+          <p>The model uses each token ID to look up a row in a learned table. That row is a vector of numbers called an <strong>embedding</strong>, which gives the network a starting representation to work with.</p>
+          <p>The Transformer also receives information about token order. Its layers then turn the starting vectors into contextual representations, so the same token can end up represented differently in two sentences.</p>
+        </div>
+        <figure class="plate">
+          <figcaption>From ID to vector</figcaption>
+          <dl class="vectors">
+            <div><dt><code>41</code></dt><dd><code>[0.18, −0.42, 0.67]</code></dd></div>
+            <div><dt><code>83</code></dt><dd><code>[0.71, 0.05, −0.20]</code></dd></div>
+          </dl>
+          <p class="caption">Illustrative three-coordinate embeddings for ␠cat and ␠sat.</p>
+        </figure>
+      </div>
+    </section>
+
+    <section class="chapter" id="attention" aria-labelledby="attention-title">
+      <div class="wrap chapter-grid">
+        <div>
+          <h2 id="attention-title">Attention</h2>
+          <p>Self-attention lets each position combine information from other positions. Learned projections produce a <strong>query</strong>, a <strong>key</strong> and a <strong>value</strong> at each position. A query is compared with the keys, and softmax turns the allowed scores into weights. The output is a weighted sum of the value vectors.</p>
+          <p>A <strong>causal mask</strong> lets a position attend to itself and earlier positions only. Multiple heads make their own comparisons in parallel.</p>
+        </div>
+        <figure class="plate">
+          <figcaption>One head at the final <code>␠the</code></figcaption>
+          <ul class="bars" aria-label="Illustrative attention weights for the five visible positions">
+            <li><code>The</code><span class="bar" aria-hidden="true"><span style="--fill:8%"></span></span><span class="amount">8%</span></li>
+            <li><code>␠cat</code><span class="bar" aria-hidden="true"><span style="--fill:35%"></span></span><span class="amount">35%</span></li>
+            <li><code>␠sat</code><span class="bar" aria-hidden="true"><span style="--fill:25%"></span></span><span class="amount">25%</span></li>
+            <li><code>␠on</code><span class="bar" aria-hidden="true"><span style="--fill:20%"></span></span><span class="amount">20%</span></li>
+            <li><code>␠the</code><span class="bar" aria-hidden="true"><span style="--fill:12%"></span></span><span class="amount">12%</span></li>
+          </ul>
+          <p class="caption">Example weights over positions already in the input.</p>
+        </figure>
+      </div>
+    </section>
+
+    <section class="chapter" id="block" aria-labelledby="block-title">
+      <div class="wrap chapter-grid">
+        <div>
+          <h2 id="block-title">The Transformer block</h2>
+          <p>A decoder-only Transformer stacks many blocks. Within a block, causal self-attention mixes information across positions. A feed-forward network then transforms each position’s vector independently using the same learned network at every position.</p>
+          <p>Residual connections add each sublayer’s output back to its input. Layer normalisation rescales activations. After the last block, an output projection turns the final position’s vector into one score, or <strong>logit</strong>, per vocabulary token when generating.</p>
+        </div>
+        <figure class="plate">
+          <figcaption>Inside one common decoder block</figcaption>
+          <ol class="block">
+            <li>Normalise, then apply causal self-attention</li>
+            <li>Add the attention output to the block input</li>
+            <li>Normalise that sum, then apply the feed-forward network</li>
+            <li>Add the feed-forward output to the sum</li>
+          </ol>
+          <p class="caption">This example puts normalisation before each sublayer.</p>
+        </figure>
+      </div>
+    </section>
+
+    <section class="chapter" id="training" aria-labelledby="training-title">
+      <div class="wrap chapter-grid">
+        <div>
+          <h2 id="training-title">The training objective</h2>
+          <p>During pretraining the model predicts the next token at many positions. For “The cat sat on the mat”, the prefix “The cat sat on the” has <code>␠mat</code> as its target. That target comes from the training text. The causal mask keeps it out of the context for that prediction.</p>
+          <p>For each target, <strong>cross-entropy loss</strong> is the negative log of the probability assigned to the true next token. Training averages this loss across target positions. Backpropagation computes gradients, and an optimiser updates the model parameters to reduce it.</p>
+        </div>
+        <figure class="plate training">
+          <figcaption>Giving the true token more probability lowers loss</figcaption>
+          <p class="math"><code>loss = −ln P(true next token | prefix)</code></p>
+          <dl class="vectors" style="margin-top:.85rem">
+            <div><dt>60%</dt><dd><code>−ln(0.60) ≈ 0.51</code></dd></div>
+            <div><dt>10%</dt><dd><code>−ln(0.10) ≈ 2.30</code></dd></div>
+          </dl>
+        </figure>
+      </div>
+    </section>
+
+    <section class="chapter" id="sampling" aria-labelledby="sampling-title">
+      <div class="wrap chapter-grid">
+        <div>
+          <h2 id="sampling-title">Sampling a token</h2>
+          <p>At generation time, softmax converts logits into a probability distribution. A sampler draws a uniform random number in <strong>[0, 1)</strong> and selects the token whose cumulative probability interval contains that draw. A more probable token gets a wider interval.</p>
+          <p>For the toy distribution, a draw of <strong>0.72</strong> selects <code>␠rug</code>. The model appends the selected token to the sequence, then predicts again. Generation ends at a stopping token or when another stopping rule, such as a length limit, is reached.</p>
+        </div>
+        <figure class="plate sampling">
+          <figcaption>A probability strip you can sample</figcaption>
+          <div class="intervals" aria-hidden="true">
+            <span style="--width:60%">mat</span><span style="--width:25%">rug</span><span style="--width:15%">floor</span>
+          </div>
+          <ul class="sample-ranges" aria-label="Sampling intervals">
+            <li>mat [0, .60)</li><li>rug [.60, .85)</li><li>floor [.85, 1)</li>
+          </ul>
+          <div class="sample-controls" hidden>
+            <button id="draw" type="button">Draw a token</button>
+            <output id="draw-result" for="draw" aria-live="polite"></output>
+          </div>
+        </figure>
+      </div>
+    </section>
+
+    <section class="summary" aria-labelledby="summary-title">
+      <div class="wrap">
+        <h2 id="summary-title">Why repeat the prediction?</h2>
+        <p>Every selected token becomes part of the next prediction’s context. “The cat sat on the mat” and “The cat sat on the rug” can lead to different continuations, even though they started from the same prompt.</p>
+      </div>
+    </section>
+  </main>
+  <footer>
+    <div class="wrap">
+      <h2>Further reading</h2>
+      <ul>
+        <li><a href="https://github.com/openai/tiktoken">OpenAI’s BPE tokenizer</a></li>
+        <li><a href="https://arxiv.org/abs/1706.03762">Attention Is All You Need</a></li>
+        <li><a href="https://arxiv.org/abs/2005.14165">Language Models are Few-Shot Learners</a></li>
+        <li><a href="https://arxiv.org/abs/1904.09751">The Curious Case of Neural Text Degeneration</a></li>
+      </ul>
+    </div>
+  </footer>
+  <script>
+    const drawButton = document.getElementById('draw');
+    const drawResult = document.getElementById('draw-result');
+    const intervals = [
+      { token: '␠mat', end: 0.60 },
+      { token: '␠rug', end: 0.85 },
+      { token: '␠floor', end: 1 },
+    ];
+
+    drawButton.parentElement.hidden = false;
+    drawButton.addEventListener('click', () => {
+      const draw = Math.random();
+      const interval = intervals.find(({ end }) => draw < end);
+      const displayedDraw = Math.floor(draw * 1000) / 1000;
+      drawResult.textContent = `u ≈ ${displayedDraw.toFixed(3)} → ${interval.token}`;
+    });
+  </script>
+</body>
+</html>
